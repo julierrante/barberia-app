@@ -71,6 +71,24 @@ def test_owner_cannot_manage_another_barbershop_barber(
     )
     assert response.status_code == 404
 
+
+    # Norte intenta modificar el perfil y los horarios de Sur.
+    response = admin_client.post(
+        f"/admin/barberos/{barber_sur.id}",
+        data={
+            "name": "Barbero Modificado",
+            "active": "on",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 404
+
+    # La modificación ajena no debe afectar al barbero.
+    db.refresh(barber_sur)
+    assert barber_sur.name == "Barbero Sur Protegido"
+    assert barber_sur.schedules == []
+
     # Norte intenta desactivar al barbero de Sur.
     response = admin_client.post(
         f"/admin/barberos/{barber_sur.id}/estado",

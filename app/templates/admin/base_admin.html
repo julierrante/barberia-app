@@ -21,6 +21,7 @@
       <a href="/admin" {% if request.url.path == '/admin' %}aria-current="page"{% endif %}>Inicio</a>
       <a href="/admin/agenda" {% if request.url.path == '/admin/agenda' %}aria-current="page"{% endif %}>Agenda</a>
       <a href="/admin/barberos" {% if request.url.path.startswith('/admin/barberos') %}aria-current="page"{% endif %}>Barberos</a>
+      <a href="/admin/servicios" {% if request.url.path.startswith('/admin/servicios') %}aria-current="page"{% endif %}>Servicios</a>
       <a href="/admin/clientes" {% if request.url.path.startswith('/admin/clientes') %}aria-current="page"{% endif %}>Clientes</a>
       <a href="/admin/cierres" {% if request.url.path.startswith('/admin/cierres') %}aria-current="page"{% endif %}>Cierres</a>
       <a href="/admin/reportes" {% if request.url.path == '/admin/reportes' %}aria-current="page"{% endif %}>Reportes</a>

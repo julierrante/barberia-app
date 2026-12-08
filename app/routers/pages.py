@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import calendar
 from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Query, Request
@@ -53,8 +54,38 @@ from app.services.scheduling import build_queue
 from app.templating import templates
 from app.timeutils import business_today, to_business
 from app.tenancy import obtener_barberia_actual
+from app.services.servicios import (
+    ServicioError,
+    cambiar_estado_servicio,
+    crear_servicio,
+    editar_servicio,
+)
 
 router = APIRouter(tags=["Páginas"])
+
+
+def pesos_a_centavos(valor: str) -> int:
+    """Convierte un importe en pesos a centavos sin usar float."""
+    try:
+        importe = Decimal(valor.strip().replace(",", "."))
+
+        if not importe.is_finite():
+            raise ValueError("El importe debe ser un número válido.")
+
+        if importe < 0:
+            raise ValueError("El importe no puede ser negativo.")
+
+        centavos = importe * 100
+
+        if centavos != centavos.to_integral_value():
+            raise ValueError(
+                "El importe no puede tener más de dos decimales."
+            )
+
+        return int(centavos)
+
+    except (InvalidOperation, AttributeError, TypeError):
+        raise ValueError("Ingresá un importe válido.") from None
 
 
 def _not_found(request: Request, message: str) -> HTMLResponse:
@@ -561,6 +592,257 @@ def admin_client_detail(
 
 
 # ---------- Owner: barber management ----------
+
+
+@router.post("/admin/servicios/nuevo", response_class=HTMLResponse)
+async def admin_service_create(
+    request: Request,
+    db: Session = Depends(get_db),
+    barberia: Barberia = Depends(obtener_barberia_actual),
+    _: None = Depends(require_owner_page),
+):
+    form = await request.form()
+
+    form_state = {
+        "nombre": str(form.get("nombre") or "").strip(),
+        "duracion_minutos": str(
+            form.get("duracion_minutos") or ""
+        ).strip(),
+        "precio": str(form.get("precio") or "").strip(),
+        "sena": str(form.get("sena") or "").strip(),
+        "descripcion": str(form.get("descripcion") or "").strip(),
+    }
+
+    try:
+        duracion = int(form_state["duracion_minutos"])
+        precio_centavos = pesos_a_centavos(form_state["precio"])
+        sena_centavos = pesos_a_centavos(form_state["sena"])
+
+        crear_servicio(
+            db,
+            barberia_id=barberia.id,
+            nombre=form_state["nombre"],
+            duracion_minutos=duracion,
+            precio_centavos=precio_centavos,
+            sena_centavos=sena_centavos,
+            descripcion=form_state["descripcion"],
+        )
+
+    except (ValueError, ServicioError) as exc:
+        return templates.TemplateResponse(
+            request=request,
+            name="admin/service_form.html",
+            context={
+                "mode": "create",
+                "action_url": "/admin/servicios/nuevo",
+                "form_state": form_state,
+                "errors": [str(exc)],
+                "admin_username": request.session.get(
+                    "admin_username", "admin"
+                ),
+            },
+            status_code=400,
+        )
+
+    return RedirectResponse(
+        url="/admin/servicios?creado=1",
+        status_code=303,
+    )
+
+
+@router.get("/admin/servicios/nuevo", response_class=HTMLResponse)
+def admin_service_new(
+    request: Request,
+    barberia: Barberia = Depends(obtener_barberia_actual),
+    _: None = Depends(require_owner_page),
+):
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/service_form.html",
+        context={
+            "mode": "create",
+            "action_url": "/admin/servicios/nuevo",
+            "form_state": {
+                "nombre": "",
+                "duracion_minutos": 30,
+                "precio": "",
+                "sena": 0,
+                "descripcion": "",
+            },
+            "errors": [],
+            "admin_username": request.session.get(
+                "admin_username", "admin"
+            ),
+        },
+    )
+
+@router.get("/admin/servicios", response_class=HTMLResponse)
+def admin_services(
+    request: Request,
+    db: Session = Depends(get_db),
+    barberia: Barberia = Depends(obtener_barberia_actual),
+    _: None = Depends(require_owner_page),
+):
+    services = list(
+        db.scalars(
+            select(Service)
+            .where(Service.barberia_id == barberia.id)
+            .order_by(Service.active.desc(), Service.name)
+        ).all()
+    )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/services.html",
+        context={
+            "services": services,
+            "admin_username": request.session.get(
+                "admin_username", "admin"
+            ),
+        },
+    )
+
+
+@router.post("/admin/servicios/{servicio_id}", response_class=HTMLResponse)
+async def admin_service_update(
+    request: Request,
+    servicio_id: int,
+    db: Session = Depends(get_db),
+    barberia: Barberia = Depends(obtener_barberia_actual),
+    _: None = Depends(require_owner_page),
+):
+    servicio = db.scalar(
+        select(Service).where(
+            Service.id == servicio_id,
+            Service.barberia_id == barberia.id,
+        )
+    )
+
+    if servicio is None:
+        return _not_found(request, "No encontramos ese servicio.")
+
+    form = await request.form()
+
+    form_state = {
+        "nombre": str(form.get("nombre") or "").strip(),
+        "duracion_minutos": str(form.get("duracion_minutos") or "").strip(),
+        "precio": str(form.get("precio") or "").strip(),
+        "sena": str(form.get("sena") or "").strip(),
+        "descripcion": str(form.get("descripcion") or "").strip(),
+    }
+
+    try:
+        duracion = int(form_state["duracion_minutos"])
+        precio_centavos = pesos_a_centavos(form_state["precio"])
+        sena_centavos = pesos_a_centavos(form_state["sena"])
+
+        editar_servicio(
+            db,
+            barberia_id=barberia.id,
+            servicio_id=servicio.id,
+            nombre=form_state["nombre"],
+            duracion_minutos=duracion,
+            precio_centavos=precio_centavos,
+            sena_centavos=sena_centavos,
+            descripcion=form_state["descripcion"],
+        )
+
+    except (ValueError, ServicioError) as exc:
+        return templates.TemplateResponse(
+            request=request,
+            name="admin/service_form.html",
+            context={
+                "mode": "edit",
+                "action_url": f"/admin/servicios/{servicio.id}",
+                "form_state": form_state,
+                "errors": [str(exc)],
+                "admin_username": request.session.get(
+                    "admin_username", "admin"
+                ),
+            },
+            status_code=400,
+        )
+
+    return RedirectResponse(
+        url=f"/admin/servicios/{servicio.id}?guardado=1",
+        status_code=303,
+    )
+
+
+@router.get("/admin/servicios/{servicio_id}", response_class=HTMLResponse)
+def admin_service_edit(
+    request: Request,
+    servicio_id: int,
+    db: Session = Depends(get_db),
+    barberia: Barberia = Depends(obtener_barberia_actual),
+    _: None = Depends(require_owner_page),
+):
+    servicio = db.scalar(
+        select(Service).where(
+            Service.id == servicio_id,
+            Service.barberia_id == barberia.id,
+        )
+    )
+
+    if servicio is None:
+        return _not_found(
+            request,
+            "No encontramos ese servicio.",
+        )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/service_form.html",
+        context={
+            "mode": "edit",
+            "action_url": f"/admin/servicios/{servicio.id}",
+            "form_state": {
+                "nombre": servicio.name,
+                "duracion_minutos": servicio.duration_minutes,
+                "precio": f"{Decimal(servicio.price_cents) / 100:.2f}",
+                "sena": f"{Decimal(servicio.deposit_cents) / 100:.2f}",
+                "descripcion": servicio.description or "",
+            },
+            "errors": [],
+            "admin_username": request.session.get(
+                "admin_username", "admin"
+            ),
+        },
+    )
+
+
+@router.post("/admin/servicios/{servicio_id}/estado")
+def admin_service_status(
+    request: Request,
+    servicio_id: int,
+    active: str = Form(...),
+    db: Session = Depends(get_db),
+    barberia: Barberia = Depends(obtener_barberia_actual),
+    _: None = Depends(require_owner_page),
+):
+    if active not in {"0", "1"}:
+        return RedirectResponse(
+            url="/admin/servicios?error=estado-invalido",
+            status_code=303,
+        )
+
+    try:
+        cambiar_estado_servicio(
+            db,
+            barberia_id=barberia.id,
+            servicio_id=servicio_id,
+            activo=active == "1",
+        )
+    except ServicioError:
+        return _not_found(
+            request,
+            "No encontramos ese servicio.",
+        )
+
+    return RedirectResponse(
+        url="/admin/servicios?actualizado=1",
+        status_code=303,
+    )
 
 
 @router.get("/admin/barberos", response_class=HTMLResponse)

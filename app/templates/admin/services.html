@@ -1,0 +1,136 @@
+
+{% extends "admin/base_admin.html" %}
+
+{% block title %}Servicios · {{ app_name }}{% endblock %}
+
+{% block admin_content %}
+
+<div class="admin-page-head admin-page-head--clients">
+  <div>
+    <span class="eyebrow">Servicios</span>
+    <h1 class="display display--sm">
+      Los servicios de <em>la casa</em>.
+    </h1>
+    <p>
+      Administrá los precios, las duraciones y las señas
+      de tu barbería.
+    </p>
+  </div>
+
+  <a
+    class="btn btn--accent btn--small"
+    href="/admin/servicios/nuevo"
+  >
+    Nuevo servicio
+  </a>
+</div>
+
+{% if request.query_params.get("creado") == "1" %}
+<div class="form-success" role="status">
+  El servicio se creó correctamente.
+</div>
+{% endif %}
+
+{% if request.query_params.get("actualizado") == "1" %}
+<div class="form-success" role="status">
+  El estado del servicio se actualizó correctamente.
+</div>
+{% endif %}
+
+<div class="table-meta">
+  <span>
+    {{ services|length }}
+    {% if services|length == 1 %}servicio{% else %}servicios{% endif %}
+  </span>
+  <span class="muted">
+    Los servicios inactivos no aparecen en la web pública.
+  </span>
+</div>
+
+{% if services %}
+<div class="table-shell">
+  <table class="admin-table">
+    <thead>
+      <tr>
+        <th scope="col">Servicio</th>
+        <th scope="col">Duración</th>
+        <th scope="col">Precio</th>
+        <th scope="col">Seña</th>
+        <th scope="col">Estado</th>
+        <th scope="col">
+          <span class="sr-only">Acciones</span>
+        </th>
+      </tr>
+    </thead>
+
+    <tbody>
+      {% for service in services %}
+      <tr>
+        <td>
+          <strong>{{ service.name }}</strong>
+          {% if service.description %}
+          <small>{{ service.description }}</small>
+          {% endif %}
+        </td>
+
+        <td>
+          {{ service.duration_minutes }} min
+        </td>
+
+        <td>
+          ${{ "%.2f"|format(service.price_cents / 100) }}
+        </td>
+
+        <td>
+          ${{ "%.2f"|format(service.deposit_cents / 100) }}
+        </td>
+
+        <td>
+          <span class="status-pill status-pill--{{ 'confirmed' if service.active else 'pending' }}">
+            {{ "Activo" if service.active else "Inactivo" }}
+          </span>
+        </td>
+
+
+<td class="table-action">
+  <div class="table-actions">
+    <a
+      class="text-link"
+      href="/admin/servicios/{{ service.id }}"
+    >
+      Editar →
+    </a>
+
+    <form
+      method="post"
+      action="/admin/servicios/{{ service.id }}/estado"
+    >
+      <input
+        type="hidden"
+        name="active"
+        value="{{ '0' if service.active else '1' }}"
+      >
+
+      <button
+        class="link-button"
+        type="submit"
+      >
+        {{ "Desactivar" if service.active else "Activar" }}
+      </button>
+    </form>
+  </div>
+</td>
+
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% else %}
+<div class="form-alert">
+  Todavía no hay servicios registrados para esta barbería.
+</div>
+{% endif %}
+
+{% endblock %}
